@@ -211,5 +211,23 @@ with observed `/rates` outputs in [`Day 12/evidence.md`](<./Day 12/evidence.md>)
 The shipment return state machine, API commands, tests, and design reflection
 are documented in [`Day 13/README.md`](<./Day 13/README.md>), with request and
 response examples in [`Day 13/evidence.md`](<./Day 13/evidence.md>).
+
+# 15. Day 14 — Mock Express webhooks
+
+The `POST /webhooks/carrier/mock-express` receiver authenticates the
+`x-carrier-secret` header, deduplicates events by carrier and event ID, rejects
+stale timestamps, and records shipment history and notification handoffs once.
+Configure `MOCK_EXPRESS_SECRET` in `shiphub-api/.env`.
+
+Run the complete backend and frontend checks with `npm run check`. The
+deterministic sender demo and its retry behavior are available with:
+
+```bash
+node shiphub-api/run-mock-express-sender.mjs
+```
+
+See [`CONTRACT.md`](./CONTRACT.md) for all response/retry scenarios and the
+Day 14 addition to [`NOTES.md`](./NOTES.md) for the removed-guard proof and
+reflection.
 # pluginhive_training_session
 # pluginhive_training_session

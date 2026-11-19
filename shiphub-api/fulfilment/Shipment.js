@@ -25,6 +25,19 @@ const shipmentSchema = new mongoose.Schema(
       max: 3,
       default: 0,
       required: true
+    },
+    lastCarrierEventAt: {
+      type: Date,
+      default: null
+    },
+    lastCarrierEventId: {
+      type: String,
+      default: null
+    },
+    lastCarrierEventPreviousStatus: {
+      type: String,
+      enum: Object.keys(SHIPMENT_FLOW),
+      default: null
     }
   },
   {

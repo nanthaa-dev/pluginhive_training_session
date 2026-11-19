@@ -27,6 +27,7 @@ try {
 }
 
 const ROAD_RUNNER_API_KEY = process.env.ROAD_RUNNER_API_KEY ?? '';
+const MOCK_EXPRESS_SECRET = process.env.MOCK_EXPRESS_SECRET ?? '';
 const timeoutValue = process.env.ROAD_RUNNER_TIMEOUT_MS ?? '1500';
 const ROAD_RUNNER_TIMEOUT_MS = Number(timeoutValue);
 if (!Number.isSafeInteger(ROAD_RUNNER_TIMEOUT_MS) || ROAD_RUNNER_TIMEOUT_MS < 1) {
@@ -50,6 +51,7 @@ export {
   LOG_LEVEL,
   ROAD_RUNNER_BASE_URL,
   ROAD_RUNNER_API_KEY,
+  MOCK_EXPRESS_SECRET,
   ROAD_RUNNER_TIMEOUT_MS,
   ROAD_RUNNER_MOCK_ENABLED,
   ROAD_RUNNER_MOCK_MODE,

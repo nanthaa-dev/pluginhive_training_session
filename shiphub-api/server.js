@@ -5,6 +5,7 @@ import {
   PORT,
   ROAD_RUNNER_BASE_URL,
   ROAD_RUNNER_API_KEY,
+  MOCK_EXPRESS_SECRET,
   ROAD_RUNNER_TIMEOUT_MS,
   ROAD_RUNNER_MOCK_ENABLED,
   ROAD_RUNNER_MOCK_MODE,
@@ -23,6 +24,7 @@ import { createRatesRouter } from './rates/routes.js';
 import { createRoadRunnerMockRouter } from './rates/road-runner-mock.js';
 import { createRoadRunnerAdapter } from './rates/road-runner-adapter.js';
 import { createFulfilmentRouter } from './fulfilment/routes.js';
+import { createMockExpressWebhookRouter } from './webhooks/mock-express.js';
 import {
   InvalidTransitionError,
   ORDER_FLOW,
@@ -66,6 +68,9 @@ if (ROAD_RUNNER_MOCK_ENABLED) {
   }));
 }
 app.use('/shipments', createFulfilmentRouter());
+app.use('/webhooks/carrier/mock-express', createMockExpressWebhookRouter({
+  secret: MOCK_EXPRESS_SECRET
+}));
 app.get('/orders', async (req, res) => {
   const { status, priority } = req.query;
 

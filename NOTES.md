@@ -92,3 +92,17 @@ Premature return was initially accepted → the shipment graph allowed
 `move()` now requires three recorded failures for the return edge → the
 `rejects a return before the third failed attempt` test fails without the guard
 and passes with it.
+
+## Day 14 — Mock Express webhook
+
+**Submission type:** Individual
+
+**saw → cause → fix → test**
+
+With the ordering guard deliberately removed, the `a new event ID with an older timestamp is ignored` test failed: history count was `2`, expected `1`. A new ID carrying an old timestamp was treated as another event because the receiver had no timestamp comparison. Restored the guard comparing `occurred_at` with the shipment's last accepted carrier timestamp and acknowledging stale events without state/history/notification writes. Retested that case and the complete webhook/sender suites successfully.
+
+### Reflection
+
+I chose an insert-first claim keyed by carrier and event ID because IDs are only unique within a carrier. The unique database index is the concurrency boundary: multiple API instances cannot own the same event, and completed replays are acknowledged without repeating transitions. This is separate from the timestamp guard, which rejects older events that arrive with a new ID. Shipment writes use a compare-and-set condition and the existing state machine; history and notification handoff records also use unique carrier/event keys. Together, those markers let a retry finish after a partial request without duplicating side effects. I persist notification intent instead of calling an in-process handler, so the intent survives an API restart.
+
+A remaining failure scenario is a crash after inserting an unprocessed claim but before applying the event or releasing it. Redeliveries then receive `503` indefinitely because there is no lease expiry or recovery worker. The implementation fails closed, avoiding duplicate transitions, but needs operator intervention to resume or clear the claim. A production version should use a bounded lease, owner token, and recovery worker that checks the shipment marker and unique side-effect records before continuing.
