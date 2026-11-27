@@ -29,16 +29,20 @@ test('does not forward the carrier token across an HTTP redirect', async () => {
   await listen(destination);
   await listen(origin);
   try {
-    await assert.rejects(
-      requestCarrierJson({
+    let requestError;
+    try {
+      await requestCarrierJson({
         url: `http://127.0.0.1:${origin.address().port}/estimate`,
         token: 'test-secret-token',
         body: {},
         timeoutMs: 1000
-      }),
-      error => error.reason === 'connection'
-    );
+      });
+    } catch (error) {
+      requestError = error;
+    }
+
     assert.equal(tokenReceived, false);
+    assert.equal(requestError?.reason, 'connection');
   } finally {
     await close(origin);
     await close(destination);
