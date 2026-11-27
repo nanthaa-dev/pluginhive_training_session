@@ -27,8 +27,20 @@ export function checkLimit(limit) {
 
 export const resolvers = {
   Query: {
-    sellers: () => sellers,
-    seller: (_source, { id }) => sellers.find(seller => seller.id === id) ?? null
+    sellers: (_source, _args, context) => {
+      if (context.auth.role === 'admin') {
+        return sellers;
+      }
+      return sellers.filter(seller => seller.id === context.auth.sellerId);
+    },
+    seller: (_source, { id }, context) => {
+      if (context.auth.role !== 'admin' && context.auth.sellerId !== id) {
+        throw new GraphQLError('Seller not found', {
+          extensions: { code: 'NOT_FOUND' }
+        });
+      }
+      return sellers.find(seller => seller.id === id) ?? null;
+    }
   },
   Seller: {
     shippedOrders: (seller, { limit }) => listOrders({

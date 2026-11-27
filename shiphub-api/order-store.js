@@ -8,7 +8,7 @@ export async function getOrderById(id) {
   return await Order.findOne({ id }).select('-_id');
 }
 
-export async function createOrder(customer, product, idempotencyKey) {
+export async function createOrder(customer, product, idempotencyKey, sellerId) {
   if (idempotencyKey) {
     const existingOrder = await Order.findOne({ idempotencyKey });
 
@@ -24,6 +24,7 @@ export async function createOrder(customer, product, idempotencyKey) {
       id: `ORD-${Date.now()}`,
       customer,
       product,
+      ...(sellerId ? { sellerId } : {}),
       status: 'Pending',
       ...(idempotencyKey ? { idempotencyKey } : {})
     });

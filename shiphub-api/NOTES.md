@@ -1,4 +1,46 @@
-# Migration and Read Comparison
+# Day 15 — Seller API security audit and repair
+
+## Security audit
+
+| Route or code | Vulnerability | Attack | Missing check |
+|---|---|---|---|
+| `GET /orders/:id`, `PATCH /orders/:id` | Broken object-level authorization | Seller ID 1 reads or changes seller ID 2's order | Verified identity and ownership check |
+| `POST /orders` | Caller-controlled ownership | Request body sets or omits `sellerId`, creating cross-seller records | Derive owner from the verified JWT |
+| `DELETE /orders/:id` | Missing role authorization | An ordinary seller deletes an order | Require the `admin` role |
+| `/shipments/*` | Missing authentication and ownership | Any caller creates, reads, or mutates shipments | JWT authentication plus seller/role checks |
+| `POST /shipments/:id/failed-attempts` | Caller-controlled evidence | A caller fabricates failed attempts | Restrict carrier evidence to carrier/admin roles |
+| `/graphql` | Public seller/order enumeration | Caller supplies arbitrary seller IDs | Authenticate and scope queries to the token |
+| JWT handling | Forged or invalid tokens | `alg:none`, edited payload/signature, or expired token | Strict HS256 verification, exp check, and signatures |
+| Carrier configuration | Plaintext remote API key transport | Network observer captures `X-Token` | HTTPS required outside loopback |
+
+## Saw → cause → fix → test
+
+**Order ownership flaw**
+- **Saw:** `GET /orders/:id` loaded by caller-supplied order ID and returned it without a seller identity.
+- **Cause:** There was no authentication middleware or ownership binding.
+- **Fix:** Added HS256 JWT verification and `ownedOrder()`, which returns `404` for an order owned by another seller.
+- **Test:** Security tests cover no token (`401`), expired token (`401`), another seller's order (`404`), and the owner's order (`200`).
+
+**Forged JWT flaw**
+- **Saw:** The API had no JWT verification, so any unauthenticated caller or fabricated identity could pass.
+- **Cause:** No signature, algorithm, claim, or expiration validation existed.
+- **Fix:** Added a reusable authenticator that accepts only Bearer `HS256` JWTs, verifies the HMAC before reading claims, requires valid claims, and rejects expired tokens.
+- **Test:** Edited-signature and `alg:none` tokens are rejected.
+
+**Caller-owned order creation**
+- **Saw:** `POST /orders` accepted order data without an authenticated owner.
+- **Cause:** Ownership was not derived from request identity.
+- **Fix:** `POST /orders` now requires a seller or admin token and sets `sellerId` from `req.auth.sellerId`.
+- **Test:** A caller-supplied `sellerId` cannot replace the authenticated seller ID.
+
+## Login and roles
+
+`POST /login` accepts `sellerId`, `password`, and optional `role`. The role-specific
+environment variables are `SELLER_PASSWORD`, `CARRIER_PASSWORD`, and
+`ADMIN_PASSWORD`; `JWT_SECRET` signs tokens. No default production credential
+is accepted. Tokens expire after one hour.
+
+## Migration and Read Comparison
 
 # Before Migration
 

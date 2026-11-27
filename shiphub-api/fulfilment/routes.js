@@ -10,6 +10,7 @@ import {
   SHIPMENT_FLOW,
   move
 } from './flows.js';
+import { ownedOrder } from '../auth.js';
 
 function transition(current, next, flow, context) {
   try {
@@ -38,15 +39,19 @@ export function createFulfilmentRouter({
   const router = Router();
 
   router.post('/', async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(401, 'Authentication required');
+    }
+    if (!['seller', 'admin'].includes(req.auth.role)) {
+      throw new HttpError(403, 'Insufficient role');
+    }
     const orderId = req.body?.orderId;
     if (typeof orderId !== 'string' || !orderId.trim()) {
       throw new HttpError(400, 'orderId is required');
     }
 
     const order = await OrderModel.findOne({ id: orderId.trim() });
-    if (!order) {
-      throw new HttpError(404, 'Order not found');
-    }
+    ownedOrder(order, req.auth);
     if (!['Pending', 'Processing'].includes(order.status)) {
       throw new HttpError(409, `Cannot create a shipment for an order in ${order.status}`);
     }
@@ -88,14 +93,25 @@ export function createFulfilmentRouter({
   });
 
   router.get('/:id', async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(401, 'Authentication required');
+    }
     const shipment = await ShipmentModel.findOne({ id: req.params.id });
     if (!shipment) {
       throw new HttpError(404, 'Shipment not found');
     }
+    const order = await OrderModel.findOne({ id: shipment.orderId });
+    ownedOrder(order, req.auth);
     return res.json({ success: true, shipment: shipmentResponse(shipment) });
   });
 
   router.post('/:id/failed-attempts', async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(401, 'Authentication required');
+    }
+    if (!['carrier', 'admin'].includes(req.auth.role)) {
+      throw new HttpError(403, 'Insufficient role');
+    }
     const shipment = await ShipmentModel.findOneAndUpdate(
       {
         id: req.params.id,
@@ -124,6 +140,12 @@ export function createFulfilmentRouter({
   });
 
   router.post('/:id/move', async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(401, 'Authentication required');
+    }
+    if (!['carrier', 'admin'].includes(req.auth.role)) {
+      throw new HttpError(403, 'Insufficient role');
+    }
     const next = req.body?.next;
     if (typeof next !== 'string' || !Object.hasOwn(SHIPMENT_FLOW, next)) {
       throw new HttpError(400, 'next must be a valid shipment state');

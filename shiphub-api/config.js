@@ -46,6 +46,20 @@ if (!Number.isSafeInteger(ROAD_RUNNER_MOCK_DELAY_MS) || ROAD_RUNNER_MOCK_DELAY_M
   throw new Error(`Invalid ROAD_RUNNER_MOCK_DELAY_MS: ${delayValue}`);
 }
 
+const JWT_SECRET = process.env.JWT_SECRET ?? '';
+if (!JWT_SECRET && process.env.NODE_ENV === 'production') {
+  throw new Error('JWT_SECRET is required in production');
+}
+const SELLER_PASSWORD = process.env.SELLER_PASSWORD ?? '';
+const CARRIER_PASSWORD = process.env.CARRIER_PASSWORD ?? '';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
+
+const carrierUrl = new URL(ROAD_RUNNER_BASE_URL);
+const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(carrierUrl.hostname);
+if (carrierUrl.protocol === 'http:' && !isLoopback) {
+  throw new Error('ROAD_RUNNER_BASE_URL must use HTTPS outside loopback');
+}
+
 export {
   PORT,
   LOG_LEVEL,
@@ -55,5 +69,9 @@ export {
   ROAD_RUNNER_TIMEOUT_MS,
   ROAD_RUNNER_MOCK_ENABLED,
   ROAD_RUNNER_MOCK_MODE,
-  ROAD_RUNNER_MOCK_DELAY_MS
+  ROAD_RUNNER_MOCK_DELAY_MS,
+  JWT_SECRET,
+  SELLER_PASSWORD,
+  CARRIER_PASSWORD,
+  ADMIN_PASSWORD
 };

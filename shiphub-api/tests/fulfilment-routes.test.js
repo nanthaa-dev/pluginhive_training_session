@@ -2,11 +2,14 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createFulfilmentRouter } from '../fulfilment/routes.js';
+import { authenticateJwt, signJwt } from '../auth.js';
 
 let server;
 let baseUrl;
 let shipment;
 let order;
+const authSecret = 'test-jwt-secret-only';
+let carrierToken;
 
 before(async () => {
   order = { id: 'ORD-RETURN-1', status: 'Shipped' };
@@ -56,7 +59,12 @@ before(async () => {
 
   const app = express();
   app.use(express.json());
-  app.use('/shipments', createFulfilmentRouter({ OrderModel, ShipmentModel }));
+  carrierToken = signJwt({
+    sub: 'carrier',
+    sellerId: 'carrier',
+    role: 'carrier'
+  }, authSecret);
+  app.use('/shipments', authenticateJwt({ secret: authSecret }), createFulfilmentRouter({ OrderModel, ShipmentModel }));
   app.use((error, _req, res, _next) => {
     return res.status(error.statusCode ?? 500).json({
       success: false,
@@ -75,7 +83,10 @@ after(async () => {
 test('returns a shipment after three failed attempts and updates the order', async () => {
   const response = await fetch(`${baseUrl}/shipments/${shipment.id}/move`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${carrierToken}`
+    },
     body: JSON.stringify({ next: 'returned' })
   });
 
@@ -96,7 +107,10 @@ test('returns a shipment after three failed attempts and updates the order', asy
 test('refuses a transition out of returned with HTTP 409', async () => {
   const response = await fetch(`${baseUrl}/shipments/${shipment.id}/move`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${carrierToken}`
+    },
     body: JSON.stringify({ next: 'in_transit' })
   });
 
@@ -112,7 +126,10 @@ test('refuses API return before the third failed attempt', async () => {
   shipment.failedDeliveryAttempts = 2;
   const response = await fetch(`${baseUrl}/shipments/${shipment.id}/move`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${carrierToken}`
+    },
     body: JSON.stringify({ next: 'returned' })
   });
 
@@ -128,7 +145,8 @@ test('records failed attempts server-side only while out_for_delivery', async ()
   shipment.status = 'out_for_delivery';
   shipment.failedDeliveryAttempts = 0;
   const response = await fetch(`${baseUrl}/shipments/${shipment.id}/failed-attempts`, {
-    method: 'POST'
+    method: 'POST',
+    headers: { Authorization: `Bearer ${carrierToken}` }
   });
 
   assert.equal(response.status, 200);

@@ -7,7 +7,7 @@
     "dev": "node --env-file=.env  --watch server.js",
     "start": "node --env-file=.env  server.js",
     "db:migrate": "node --env-file=.env migrations/add-priority.js",
-    "test": "MONGODB_URI=mongodb://127.0.0.1:27017/shiphub_test node --test"
+    "test": "MONGODB_URI=mongodb://127.0.0.1:27017/shiphub_test JWT_SECRET=test-jwt-secret-only SELLER_PASSWORD=test-seller-password CARRIER_PASSWORD=test-carrier-password ADMIN_PASSWORD=test-admin-password node --test"
   },
   "keywords": [],
   "author": "",

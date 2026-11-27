@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { getAllOrders, getOrderById, createOrder, updateOrder, getOrdersByStatus } from './order-store.js';
+import { getAllOrders, getOrderById, createOrder, updateOrder, listOrders } from './order-store.js';
 import {
   PORT,
   ROAD_RUNNER_BASE_URL,
@@ -9,7 +9,11 @@ import {
   ROAD_RUNNER_TIMEOUT_MS,
   ROAD_RUNNER_MOCK_ENABLED,
   ROAD_RUNNER_MOCK_MODE,
-  ROAD_RUNNER_MOCK_DELAY_MS
+  ROAD_RUNNER_MOCK_DELAY_MS,
+  JWT_SECRET,
+  SELLER_PASSWORD,
+  CARRIER_PASSWORD,
+  ADMIN_PASSWORD
 } from './config.js';
 import { logger } from './logger.js';
 import { notFound } from './notFound.js';
@@ -30,7 +34,15 @@ import {
   ORDER_FLOW,
   move
 } from './fulfilment/flows.js';
+import {
+  authenticateJwt,
+  ownedOrder,
+  requireRole,
+  signJwt,
+  compareSecret
+} from './auth.js';
 export const app = express();
+const authenticate = authenticateJwt({ secret: JWT_SECRET });
 app.use((req, res, next) => {
   const startTime = Date.now();
 
@@ -53,6 +65,56 @@ app.use((req, res, next) => {
 });
 app.use(cors());
 app.use(express.json());
+app.post(['/login', '/auth/login'], (req, res) => {
+  const { sellerId, username, password, role: requestedRole } = req.body ?? {};
+  if (typeof password !== 'string' || !password) {
+    throw new HttpError(400, 'Password is required');
+  }
+  if (requestedRole !== undefined && !['seller', 'carrier', 'admin'].includes(requestedRole)) {
+    throw new HttpError(400, 'Invalid role');
+  }
+  if (!JWT_SECRET) {
+    throw new HttpError(503, 'Authentication is not configured');
+  }
+
+  let role = requestedRole;
+  let subject = sellerId ?? username;
+
+  if (role === 'admin' || (!role && compareSecret(password, ADMIN_PASSWORD))) {
+    if (!compareSecret(password, ADMIN_PASSWORD)) {
+      throw new HttpError(401, 'Invalid credentials');
+    }
+    role = 'admin';
+    subject = subject || 'admin';
+  } else if (role === 'carrier' || (!role && compareSecret(password, CARRIER_PASSWORD))) {
+    if (!compareSecret(password, CARRIER_PASSWORD)) {
+      throw new HttpError(401, 'Invalid credentials');
+    }
+    role = 'carrier';
+    subject = subject || 'carrier';
+  } else {
+    if (
+      !compareSecret(password, SELLER_PASSWORD)
+      || typeof subject !== 'string'
+      || !subject.trim()
+    ) {
+      throw new HttpError(401, 'Invalid credentials');
+    }
+    role = 'seller';
+    subject = subject.trim();
+  }
+
+  const token = signJwt({
+    sub: subject,
+    sellerId: subject,
+    role
+  }, JWT_SECRET);
+
+  return res.json({
+    token,
+    auth: { sellerId: subject, role }
+  });
+});
 app.use('/rates', createRatesRouter([
   createRoadRunnerAdapter({
     baseUrl: ROAD_RUNNER_BASE_URL,
@@ -67,11 +129,11 @@ if (ROAD_RUNNER_MOCK_ENABLED) {
     delayMs: ROAD_RUNNER_MOCK_DELAY_MS
   }));
 }
-app.use('/shipments', createFulfilmentRouter());
+app.use('/shipments', authenticate, createFulfilmentRouter());
 app.use('/webhooks/carrier/mock-express', createMockExpressWebhookRouter({
   secret: MOCK_EXPRESS_SECRET
 }));
-app.get('/orders', async (req, res) => {
+app.get('/orders', authenticate, async (req, res) => {
   const { status, priority } = req.query;
 
   if (status !== undefined) {
@@ -88,7 +150,10 @@ app.get('/orders', async (req, res) => {
       throw new HttpError(400, 'Invalid order status');
     }
 
-    const orders = await getOrdersByStatus(status);
+    const orders = await listOrders({
+      status,
+      ...(req.auth.role === 'seller' ? { sellerId: req.auth.sellerId } : {})
+    });
 
     return res.json({
       success: true,
@@ -105,14 +170,19 @@ app.get('/orders', async (req, res) => {
       );
     }
 
-    const orders = await Order.find({ priority }).select('-_id');
+    const orders = await Order.find({
+      priority,
+      ...(req.auth.role === 'seller' ? { sellerId: req.auth.sellerId } : {})
+    }).select('-_id');
 
     return res.json({
       success: true,
       data: orders
     });
   }
-  const orders = await getAllOrders();
+  const orders = req.auth.role === 'seller'
+    ? await listOrders({ sellerId: req.auth.sellerId })
+    : await getAllOrders();
 
   return res.json({
     success: true,
@@ -120,20 +190,12 @@ app.get('/orders', async (req, res) => {
   });
 });
 
-app.get('/orders/:id', async (req, res) => {
+app.get('/orders/:id', authenticate, async (req, res) => {
   const order = await getOrderById(req.params.id);
-
-  if (!order) {
-    throw new HttpError(
-      404,
-      `No order exists with ID ${req.params.id}`
-    );
-  }
-
-  return res.json(order);
+  return res.json(ownedOrder(order, req.auth));
 });
 
-app.post('/orders', async (req, res) => {
+app.post('/orders', authenticate, requireRole('seller', 'admin'), async (req, res) => {
   const { customer, product } = req.body ?? {};
   if (
     typeof customer !== 'string' ||
@@ -151,20 +213,27 @@ app.post('/orders', async (req, res) => {
   const result = await createOrder(
     customer.trim(),
     product.trim(),
-    idempotencyKey
+    idempotencyKey,
+    req.auth.sellerId
   );
   return res.status(result.replayed ? 200 : 201).json(result.order);
 });
 
-app.patch('/orders/:id', async (req, res) => {
+app.delete('/orders/:id', authenticate, requireRole('admin'), async (req, res) => {
+  const order = await getOrderById(req.params.id);
+  if (!order) {
+    throw new HttpError(404, 'Order not found');
+  }
+  await Order.findOneAndDelete({ id: req.params.id });
+  return res.json({ success: true, deleted: req.params.id });
+});
+
+app.patch('/orders/:id', authenticate, async (req, res) => {
   const { id } = req.params;
   const updates = req.body;
 
   const existingOrder = await getOrderById(id);
-
-  if (!existingOrder) {
-    throw new HttpError(404, 'Order not found');
-  }
+  ownedOrder(existingOrder, req.auth);
 
   if (
     !updates ||
@@ -230,7 +299,12 @@ app.patch('/orders/:id', async (req, res) => {
     data: result
   });
 });
-app.all('/graphql', createHandler({ schema }));
+app.all('/graphql', authenticate, createHandler({
+  schema,
+  context(req) {
+    return { auth: req.raw.auth };
+  }
+}));
 app.use(notFound);
 app.use(errorHandler);
 async function startServer() {
