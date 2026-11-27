@@ -25,7 +25,8 @@ export async function requestCarrierJson({
           'X-Token': token
         },
         body: JSON.stringify(body),
-        signal: controller.signal
+        signal: controller.signal,
+        redirect: 'error'
       });
     } catch (error) {
       if (controller.signal.aborted || error?.name === 'AbortError') {
