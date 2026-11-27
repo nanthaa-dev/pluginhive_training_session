@@ -34,7 +34,7 @@ before(async () => {
 
 after(async () => {
   await Order.deleteMany({
-    idempotencyKey: 'automated-test-key'
+    idempotencyKey: { $in: ['automated-test-key', 'k'.repeat(129)] }
   });
   if (server) {
     await new Promise(resolve => server.close(resolve));
@@ -83,4 +83,20 @@ test('seller cannot delete an order', async () => {
     headers: { Authorization: `Bearer ${sellerToken}` }
   });
   assert.equal(response.status, 403);
+});
+
+test('rejects idempotency keys longer than 128 characters', async () => {
+  const response = await fetch(`${baseURL}/orders`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'k'.repeat(129),
+      Authorization: `Bearer ${sellerToken}`
+    },
+    body: JSON.stringify({
+      customer: 'Test Customer',
+      product: 'Test Product'
+    })
+  });
+  assert.equal(response.status, 400);
 });

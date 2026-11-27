@@ -207,8 +207,15 @@ app.post('/orders', authenticate, requireRole('seller', 'admin'), async (req, re
   }
   const rawKey = req.get('Idempotency-Key');
   const idempotencyKey = rawKey?.trim();
-  if (rawKey !== undefined && !idempotencyKey) {
-    throw new HttpError(400, 'Idempotency-Key must not be empty');
+  if (
+    rawKey !== undefined
+    && (
+      !idempotencyKey
+      || idempotencyKey.length > 128
+      || /[\u0000-\u001f\u007f]/.test(idempotencyKey)
+    )
+  ) {
+    throw new HttpError(400, 'Idempotency-Key must be 1-128 printable characters');
   }
   const result = await createOrder(
     customer.trim(),
